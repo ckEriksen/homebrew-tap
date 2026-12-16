@@ -33,7 +33,11 @@ BT-4ouc.3 produces.
      `fjordtext-release` (payload `tag`) from `ckEriksen/fjordtext`, or run the
      "Bump bluetooth-scanner Cask" workflow manually (`workflow_dispatch`). The
      workflow downloads the .dmg, computes its sha256, updates the Cask, commits
-     and pushes. It needs a `TAP_PAT` secret with write access to this tap.
+     and pushes. It needs two secrets:
+     - `FJORDTEXT_PAT` — a PAT with read access to `ckEriksen/fjordtext` (to
+       fetch the release and download the .dmg asset).
+     - `GITHUB_TOKEN` — supplied automatically by GitHub Actions; it pushes the
+       bumped Cask back to this same repo (`ckEriksen/homebrew-tap`).
 
 4. Verify:
    ```bash
