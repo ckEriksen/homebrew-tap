@@ -1,4 +1,4 @@
-cask 'bluetooth-scanner' do
+cask "bluetooth-scanner" do
   # BT-4ouc.5: Homebrew Cask for the Fjordtext Mac app.
   #
   # NOTE (notarization blocker, 2026-12-16): the hard prerequisite of BT-4ouc.5
@@ -14,24 +14,26 @@ cask 'bluetooth-scanner' do
   # packageName = 'Fjordtext'), not 'Bluetooth scanner.app' as the bead's DESIGN
   # block assumed. The `app` stanza below reflects the real bundle name.
 
-  version '1.0.0'
-  sha256 '72630578920f60d305808341805ecc27596c14b626a53cae01379f8e05810c34'
+  version "1.0.0"
+  sha256 "72630578920f60d305808341805ecc27596c14b626a53cae01379f8e05810c34"
 
-  url 'https://github.com/ckEriksen/fjordtext/releases/download/v1.0.0/Fjordtext-1.0.0.dmg'
-  name 'Bluetooth scanner'
-  desc 'macOS GUI app to discover and list Bluetooth devices, both paired and nearby'
-  homepage 'https://github.com/ckEriksen/fjordtext'
-
-  app 'Fjordtext.app'
+  url "https://github.com/ckEriksen/fjordtext/releases/download/v1.0.0/Fjordtext-1.0.0.dmg"
+  name "Bluetooth scanner"
+  desc "GUI app to discover and list Bluetooth devices, both paired and nearby"
+  homepage "https://github.com/ckEriksen/fjordtext"
 
   livecheck do
     url :url
     strategy :github_latest
   end
 
+  depends_on :macos
+
+  app "Fjordtext.app"
+
   zap trash: [
-    '~/.bluetooth-scanner/',   # SQLite database (see platform/mac/README.md "Tøm databasen")
-    '~/Library/Preferences/no.cke.fjordtext.plist',
-    '~/Library/Caches/no.cke.fjordtext',
+    "~/.bluetooth-scanner/", # SQLite database (see platform/mac/README.md "Tøm databasen")
+    "~/Library/Caches/no.cke.fjordtext",
+    "~/Library/Preferences/no.cke.fjordtext.plist",
   ]
 end
