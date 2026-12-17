@@ -1,0 +1,116 @@
+name: Bump bluetooth-scanner Cask after a new Fjordtext release
+
+on:
+  # BT-4ouc.3 (follow-up: notarization) publishes a signed + notarized .dmg to a
+  # GitHub Release in ckEriksen/fjordtext and triggers this workflow via
+  # repository_dispatch with event_type "fjordtext-release" and a "tag" payload.
+  repository_dispatch:
+    types: [fjordtext-release]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to consume (e.g. v1.0.1)"
+        required: true
+
+jobs:
+  bump-cask:
+    runs-on: macos-latest
+    # GITHUB_TOKEN (secrets.GITHUB_TOKEN) pushes to this same repo (homebrew-tap).
+    # A separate PAT with read access to ckEriksen/fjordtext is required to fetch
+    # the release there; provide it as the FJORDTEXT_PAT repository secret.
+    steps:
+      - name: Checkout tap
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
+
+      - name: Resolve the tag to consume
+        id: tag
+        env:
+          FJORDTEXT_PAT: ${{ secrets.FJORDTEXT_PAT }}
+        run: |
+          set -euo pipefail
+          # The tag comes from the repository_dispatch client_payload or from the
+          # workflow_dispatch input. Reject anything that is not a well-formed tag
+          # so untrusted release data can never reach a shell command line.
+          RAW_TAG="${{ github.event.inputs.tag || github.event.client_payload.tag || '' }}"
+          if [ -z "$RAW_TAG" ]; then
+            echo "No tag supplied: provide the 'tag' input (workflow_dispatch) or a 'tag' client_payload (repository_dispatch)." >&2
+            exit 1
+          fi
+          if ! printf '%s' "$RAW_TAG" | grep -Eq '^v?[0-9]+(\.[0-9]+){1,2}$'; then
+            echo "Invalid tag: $RAW_TAG (expected a semver tag such as v1.0.1)" >&2
+            exit 1
+          fi
+          TAG="$RAW_TAG"
+          export GH_TOKEN="$FJORDTEXT_PAT"
+          # gh api fails on non-2xx responses, so an unknown tag surfaces as an error.
+          RELEASE=$(gh api /repos/ckEriksen/fjordtext/releases/tags/"$TAG")
+          printf '%s\n' "$RELEASE" > "$RUNNER_TEMP/release.json"
+          TAG_NAME=$(jq -r .tag_name "$RUNNER_TEMP/release.json")
+          echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Find the .dmg asset and download it
+        id: asset
+        env:
+          FJORDTEXT_PAT: ${{ secrets.FJORDTEXT_PAT }}
+        run: |
+          set -euo pipefail
+          export GH_TOKEN="$FJORDTEXT_PAT"
+          TAG="${{ steps.tag.outputs.tag }}"
+          ASSET_URL=$(gh api /repos/ckEriksen/fjordtext/releases/tags/"$TAG" \
+            | jq -r '.assets[] | select(.name | endswith(".dmg")) | .browser_download_url' | head -1)
+          if [ -z "$ASSET_URL" ] || [ "$ASSET_URL" = "null" ]; then
+            echo "No .dmg asset found in release $TAG" >&2
+            exit 1
+          fi
+          echo "url=$ASSET_URL" >> "$GITHUB_OUTPUT"
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # Download the asset bytes. gh api fails on non-2xx, so an error body
+          # is never written to the output file.
+          gh api -H "Accept: application/octet-stream" \
+            "$ASSET_URL" > "$RUNNER_TEMP/bluetooth-scanner.dmg"
+          if [ ! -s "$RUNNER_TEMP/bluetooth-scanner.dmg" ]; then
+            echo "Downloaded .dmg is empty" >&2
+            exit 1
+          fi
+
+      - name: Compute sha256
+        id: hash
+        run: |
+          set -euo pipefail
+          SHA=$(shasum -a 256 "$RUNNER_TEMP/bluetooth-scanner.dmg" | awk '{print $1}')
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Update the Cask
+        env:
+          VERSION: ${{ steps.asset.outputs.version }}
+          SHA: ${{ steps.hash.outputs.sha256 }}
+          URL: ${{ steps.asset.outputs.url }}
+        run: |
+          set -euo pipefail
+          # Rewrite the three Cask fields from environment values. A temporary
+          # Ruby file (heredoc, single-quoted delimiter -> no shell interpolation)
+          # keeps untrusted release data out of the shell command line.
+          cat > "$RUNNER_TEMP/update_cask.rb" <<'RUBY'
+            path = "Casks/bluetooth-scanner.rb"
+            content = File.read(path)
+            content.sub!(/^  version .*$/, "  version " + ENV.fetch("VERSION"))
+            content.sub!(/^  sha256 .*$/, "  sha256 " + ENV.fetch("SHA"))
+            content.sub!(%r{^  url .*$}, "  url " + ENV.fetch("URL"))
+            File.write(path, content)
+          RUBY
+          ruby "$RUNNER_TEMP/update_cask.rb"
+
+      - name: Commit and push the bumped Cask
+        env:
+          VERSION: ${{ steps.asset.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "bt-4ouc.5 release bot"
+          git config user.email "bt-4ouc.5@localhost"
+          git add Casks/bluetooth-scanner.rb
+          git commit -m "BT-4ouc.5: bump bluetooth-scanner Cask to ${VERSION}"
+          git push
